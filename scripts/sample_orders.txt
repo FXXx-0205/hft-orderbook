@@ -1,0 +1,13 @@
+# Sample orders for manual testing (copy-paste into CLI)
+# Price in integer: 10025 = 100.25
+
+NEW LIMIT BUY 10000 100
+NEW LIMIT SELL 10010 50
+NEW LIMIT BUY 10005 30
+NEW MARKET BUY 20
+BOOK 5
+TOP
+CANCEL 1
+MODIFY 2 10008 40
+BOOK 5
+EXIT
