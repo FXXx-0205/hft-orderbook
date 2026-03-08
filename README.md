@@ -1,21 +1,74 @@
 # High-Performance Limit Order Book Simulator
 
-**中文** · 单机、单进程、低延迟风格的限价订单簿（Limit Order Book）与撮合引擎（Matching Engine）MVP，用于展示 C++ 系统设计、数据结构与撮合规则实现能力。
+## Overview
 
-**English** · A single-process, low-latency style Limit Order Book and Matching Engine MVP in C++, demonstrating system design, data structures, and matching logic.
+A low-latency **Limit Order Book and Matching Engine** implemented in C++17.
+
+This project simulates core exchange infrastructure including price-time priority matching, limit/market orders, cancellations, and modifications.
+
+**Performance Benchmark**
+
+- 1,000,000 orders processed
+- 2.33 µs average latency per order
+- 428,938 orders/sec throughput
+
+---
+
+## Architecture
+
+```
+           Client Orders
+                │
+                ▼
+        Matching Engine
+                │
+                ▼
+          Limit Order Book
+        (price-time priority)
+                │
+                ▼
+          Trade Generation
+```
+
+Core components:
+
+**Order Entry → Matching Engine → Limit Order Book → Trade Output**
+
+---
+
+## Performance Benchmark
+
+**Test environment**
+
+- C++17
+- Single process
+- Synthetic random order flow
+
+**Results**
+
+| Metric | Value |
+|--------|-------|
+| Orders processed | 1,000,000 |
+| Trades generated | 800,817 |
+| Average latency | **2.33 µs/order** |
+| Throughput | **428,938 orders/sec** |
+| Active orders | 35,726 |
+| Total runtime | 2.33 s |
+
+Run: `./build/orderbook_benchmark`
 
 ---
 
 ## 目录 | Table of Contents
 
 - [功能特性 | Features](#功能特性--features)
+- [核心数据结构 | Core Data Structures](#核心数据结构--core-data-structures)
 - [构建 | Build](#构建--build)
 - [使用方法 | Usage](#使用方法--usage)
 - [命令行接口说明 | CLI Reference](#命令行接口说明--cli-reference)
-- [Benchmark 与测试 | Benchmark & Tests](#benchmark-与测试--benchmark--tests)
-- [核心数据结构 | Data Structures](#核心数据结构--data-structures)
-- [设计说明 | Design Notes](#设计说明--design-notes)
+- [测试 | Tests](#测试--tests)
 - [项目结构 | Project Structure](#项目结构--project-structure)
+- [设计说明 | Design Notes](#设计说明--design-notes)
 
 ---
 
@@ -32,7 +85,6 @@
 | **撮合规则** | **价格优先**：买价高优先、卖价低优先；**时间优先**：同价位先下单的先成交。**成交价**取被动单（maker）价格。 |
 | **部分成交** | 支持主动单与多笔被动单部分成交；同一价格档位内按 FIFO 依次成交。 |
 | **订单簿快照** | 可查询指定深度的买卖盘档位（价格、总数量、订单数）。 |
-| **Benchmark** | 支持百万级随机订单流，输出总订单数、成交笔数、活跃订单数、总耗时、平均延迟、吞吐量。 |
 | **单元测试** | 覆盖：基础挂单、限价撮合、部分成交、多档位、时间优先、撤单、改单、市价单行为。 |
 
 ### English
@@ -46,8 +98,31 @@
 | **Matching** | **Price priority**: higher bid / lower ask first. **Time priority**: same price level, first in first out. **Trade price** is the maker (resting) order price. |
 | **Partial fill** | Incoming order can match against multiple resting orders; within a price level, FIFO. |
 | **Book snapshot** | Query bid/ask levels by depth (price, total quantity, order count). |
-| **Benchmark** | Run 1M+ random orders and report total orders, trades, active orders, elapsed time, average latency, throughput. |
 | **Unit tests** | Covers: insert, limit matching, partial fill, multiple levels, time priority, cancel, modify, market order behaviour. |
+
+---
+
+## 核心数据结构 | Core Data Structures
+
+The order book is implemented using **ordered price levels with FIFO execution within each level**.
+
+### 中文
+
+- **买卖盘**：`std::map<价格, std::list<Order>>`
+  - 买盘按价格**降序**（`std::greater`），最优买价在 `begin()`。
+  - 卖盘按价格**升序**（`std::less`），最优卖价在 `begin()`。
+- **同价位**：`std::list<Order>`，尾插、头出，保证同一价格档内 **FIFO**。
+- **订单索引**：`std::unordered_map<order_id, OrderLocation>`，保存订单所在档位和迭代器，支持 **O(1)** 撤单与改单查找。
+- **成交记录**：`Trade` 含 trade_id、taker/maker order_id、价格、数量、时间戳。
+
+### English
+
+- **Bids/Asks**: `std::map<price, std::list<Order>>`
+  - Bids: `std::greater` (best bid at `begin()`).
+  - Asks: `std::less` (best ask at `begin()`).
+- **Same price level**: `std::list<Order>`, push back, pop front, **FIFO** within level.
+- **Order index**: `std::unordered_map<order_id, OrderLocation>` for O(1) cancel/modify lookup.
+- **Trades**: `Trade` holds trade_id, taker/maker order_id, price, quantity, timestamp.
 
 ---
 
@@ -113,8 +188,6 @@ g++ -std=c++17 -I include -o build/orderbook_test_matching tests/test_matching.c
 ./build/orderbook_benchmark
 ```
 
-会处理约 100 万笔随机订单并打印统计信息。
-
 ---
 
 ## 命令行接口说明 | CLI Reference
@@ -166,22 +239,7 @@ BID               10000       50
 
 ---
 
-## Benchmark 与测试 | Benchmark & Tests
-
-### Benchmark 输出说明 | Benchmark output
-
-| 项 Field | 含义 Meaning |
-|----------|--------------|
-| Processed orders | 处理的订单总数 Total orders processed |
-| Trades generated | 产生的成交笔数 Number of trade records |
-| Active orders | 结束时仍在簿内的订单数 Orders still in book at end |
-| Elapsed time | 总耗时（秒）Total time (seconds) |
-| Average latency | 平均每笔订单耗时（微秒）Average latency per order (µs) |
-| Throughput | 每秒订单数 Orders per second |
-
-### 工作负载 | Workload
-
-Benchmark 使用随机订单流，大致比例：约 70% 限价单、15% 市价单、10% 撤单、5% 改单；买卖各半；价格围绕基准波动，数量在给定范围内随机。
+## 测试 | Tests
 
 ### 单元测试覆盖 | Test coverage
 
@@ -194,43 +252,9 @@ Benchmark 使用随机订单流，大致比例：约 70% 限价单、15% 市价�
 - 改单后价格与数量更新
 - 市价单未成交部分不入簿
 
----
+### Benchmark 工作负载 | Workload
 
-## 核心数据结构 | Data Structures
-
-### 中文
-
-- **买卖盘**：`std::map<价格, std::list<Order>>`  
-  - 买盘按价格**降序**（`std::greater`），最优买价在 `begin()`。  
-  - 卖盘按价格**升序**（`std::less`），最优卖价在 `begin()`。  
-- **同价位**：`std::list<Order>`，尾插、头出，保证同一价格档内 **FIFO**。  
-- **订单索引**：`std::unordered_map<order_id, OrderLocation>`，保存订单所在档位和迭代器，支持 **O(1)** 撤单与改单查找。  
-- **成交记录**：`Trade` 含 trade_id、taker/maker order_id、价格、数量、时间戳。
-
-### English
-
-- **Bids/Asks**: `std::map<price, std::list<Order>>`  
-  - Bids: `std::greater` (best bid at `begin()`).  
-  - Asks: `std::less` (best ask at `begin()`).  
-- **Same price level**: `std::list<Order>`, push back, pop front, **FIFO** within level.  
-- **Order index**: `std::unordered_map<order_id, OrderLocation>` for O(1) cancel/modify lookup.  
-- **Trades**: `Trade` holds trade_id, taker/maker order_id, price, quantity, timestamp.
-
----
-
-## 设计说明 | Design Notes
-
-### 中文
-
-- **优点**：结构清晰、模块化、易测试、严格按价格优先与时间优先，便于扩展。  
-- **局限**：使用 `std::map` + `std::list`，非极致低延迟；单线程；无 NUMA/内存池；无 lock-free、无持久化与恢复。  
-- **可选优化方向**：内存池/arena、flat hash、intrusive list、ring buffer/lock-free queue、多品种、历史回放、延迟分位数（p50/p95/p99）等。
-
-### English
-
-- **Pros**: Clear structure, modular, testable, strict price-time priority, extensible.  
-- **Limitations**: `std::map` + `std::list` (not ultra-low-latency); single-threaded; no NUMA/memory pool; no lock-free or persistence.  
-- **Possible improvements**: Memory pool/arena, flat hash, intrusive list, ring buffer/lock-free queue, multi-symbol, replay, latency percentiles (p50/p95/p99), etc.
+随机订单流：约 70% 限价单、15% 市价单、10% 撤单、5% 改单；买卖各半；价格围绕基准波动，数量在给定范围内随机。
 
 ---
 
@@ -242,28 +266,37 @@ hft-orderbook/
 ├── README.md
 ├── include/              # 头文件 | Headers
 │   ├── types.h           # Side, OrderType, CommandType
-│   ├── order.h            # Order, ModifyRequest
-│   ├── trade.h            # Trade, PriceLevelSnapshot
-│   ├── order_book.h       # OrderBook
-│   ├── matching_engine.h  # MatchingEngine
-│   └── simulator.h        # Simulator (random order flow)
+│   ├── order.h           # Order, ModifyRequest
+│   ├── trade.h           # Trade, PriceLevelSnapshot
+│   ├── order_book.h      # OrderBook
+│   ├── matching_engine.h # MatchingEngine
+│   └── simulator.h       # Simulator (random order flow)
 ├── src/
 │   ├── order_book.cpp
 │   ├── matching_engine.cpp
 │   ├── simulator.cpp
-│   └── main.cpp           # CLI entry
+│   └── main.cpp          # CLI entry
 ├── tests/
 │   ├── test_order_book.cpp
 │   └── test_matching.cpp
 ├── benchmark/
 │   └── benchmark.cpp
 └── scripts/
-    └── sample_orders.txt  # 示例命令 | Sample commands
+    └── sample_orders.txt # 示例命令 | Sample commands
 ```
 
 ---
 
-## 许可证 | License
+## 设计说明 | Design Notes
 
-本项目为示例/教学用途。  
-This project is for demonstration and educational use.
+### 中文
+
+- **优点**：结构清晰、模块化、易测试、严格按价格优先与时间优先，便于扩展。
+- **局限**：使用 `std::map` + `std::list`，非极致低延迟；单线程；无 NUMA/内存池；无 lock-free、无持久化与恢复。
+- **可选优化方向**：内存池/arena、flat hash、intrusive list、ring buffer/lock-free queue、多品种、历史回放、延迟分位数（p50/p95/p99）等。
+
+### English
+
+- **Pros**: Clear structure, modular, testable, strict price-time priority, extensible.
+- **Limitations**: `std::map` + `std::list` (not ultra-low-latency); single-threaded; no NUMA/memory pool; no lock-free or persistence.
+- **Possible improvements**: Memory pool/arena, flat hash, intrusive list, ring buffer/lock-free queue, multi-symbol, replay, latency percentiles (p50/p95/p99), etc.
