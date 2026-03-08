@@ -4,7 +4,19 @@
 
 A low-latency **Limit Order Book and Matching Engine** implemented in C++17.
 
-This project simulates core exchange infrastructure including price-time priority matching, limit/market orders, cancellations, and modifications.
+The system simulates core exchange infrastructure including price-time priority matching, order book management, and trade generation.
+
+Designed to demonstrate **systems programming, data structure design, and high-throughput event processing**.
+
+**Key Features**
+
+- Price-time priority matching
+- Limit / market orders
+- Cancel / modify support
+- Partial fills
+- Order book snapshot
+- Unit tested matching logic
+- Benchmark with 1M orders
 
 **Performance Benchmark**
 
@@ -34,6 +46,8 @@ Core components:
 
 **Order Entry → Matching Engine → Limit Order Book → Trade Output**
 
+The matching engine processes incoming orders sequentially and interacts with the order book to execute trades according to **price-time priority**.
+
 ---
 
 ## Performance Benchmark
@@ -54,6 +68,8 @@ Core components:
 | Throughput | **428,938 orders/sec** |
 | Active orders | 35,726 |
 | Total runtime | 2.33 s |
+
+*Latency is measured as average processing time per order under a synthetic random order workload.*
 
 Run: `./build/orderbook_benchmark`
 
@@ -105,6 +121,12 @@ Run: `./build/orderbook_benchmark`
 ## 核心数据结构 | Core Data Structures
 
 The order book is implemented using **ordered price levels with FIFO execution within each level**.
+
+This design provides:
+
+- O(log N) price level lookup
+- O(1) order insertion/removal within a level
+- O(1) order lookup for cancel/modify
 
 ### 中文
 
